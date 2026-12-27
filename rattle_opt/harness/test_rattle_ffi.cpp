@@ -27,16 +27,19 @@ static double rand_u01() {
     return static_cast<double>(x >> 11) * (1.0 / 9007199254740992.0);
 }
 
+#ifdef USE_DOUBLE
 static inline uint64_t bits_of(double v) {
     uint64_t u;
     std::memcpy(&u, &v, sizeof(u));
     return u;
 }
+#else
 static inline uint32_t bits_of(float v) {
     uint32_t u;
     std::memcpy(&u, &v, sizeof(u));
     return u;
 }
+#endif
 
 static Real W_upstream_pow(const Vector3r &r, Real radius, Real k) {
     Real res = 0.0;
@@ -66,7 +69,7 @@ static long double W_ref_ld(const Vector3r &r, long double radius, long double k
 int main() {
     const Real h = static_cast<Real>(0.1);
     CubicKernel::setRadius(h);
-    const Real k = static_cast<Real>(8.0) / (static_cast<Real>(M_PI) * h * h * h);
+    const Real k = CubicKernel::W_zero();
 
     std::vector<Real> dx, dy, dz;
     // Boundary & knot inputs (q = 0, 0.25, 0.5-eps, 0.5, 0.5+eps, 0.75, 1.0-eps, 1.0)
