@@ -1,0 +1,7 @@
+-- SPDX-License-Identifier: MIT
+-- Re-export base specs without duplicating any symbol.
+
+pub from Rattle.positionbaseddynamics_base.specs use
+    Float, binary32, binary64, c_half, c_one, c_six, c_two, canonicalize, clane_f32, clane_f64,
+    cubic_inner32, cubic_inner64, cubic_outer32, cubic_outer64, cubic_w32_from_q, cubic_w32_spec,
+    cubic_w64_from_q, cubic_w64_spec, lane_f32, lane_f64, vec3_norm32, vec3_norm64, zero32, zero64

@@ -1,0 +1,41 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.positionbaseddynamics_base.crate.given use
+    cubic_kernel_w_f32_batch_base-given, cubic_kernel_w_f64_batch_base-given
+from Rattle.positionbaseddynamics_base.specs use
+    clane_f32, clane_f64, cubic_w32_spec, cubic_w64_spec, lane_f32, lane_f64
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub cubic_kernel_w_f64_batch_base {𝓁} : cubic_kernel_w_f64_batch_base-given {𝓁, _}
+cubic_kernel_w_f64_batch_base = record {
+  w64_base = λ now.
+    (now.i ≤ length now.args.dx.now)
+    × (length now.out.old ≡ length now.args.dx.now)
+    × ((j : ℕ) → j < now.i →
+        clane_f64 now.out.old j ≡ cubic_w64_spec
+            (lane_f64 now.args.dx.now j)
+            (lane_f64 now.args.dy.now j)
+            (lane_f64 now.args.dz.now j)
+            now.args.radius
+            now.args.k);
+  w64_base-measure = λ now. length now.args.dx - now.i;
+}
+
+abbrev pub cubic_kernel_w_f32_batch_base {𝓁} : cubic_kernel_w_f32_batch_base-given {𝓁, _}
+cubic_kernel_w_f32_batch_base = record {
+  w32_base = λ now.
+    (now.i ≤ length now.args.dx.now)
+    × (length now.out.old ≡ length now.args.dx.now)
+    × ((j : ℕ) → j < now.i →
+        clane_f32 now.out.old j ≡ cubic_w32_spec
+            (lane_f32 now.args.dx.now j)
+            (lane_f32 now.args.dy.now j)
+            (lane_f32 now.args.dz.now j)
+            now.args.radius
+            now.args.k);
+  w32_base-measure = λ now. length now.args.dx - now.i;
+}

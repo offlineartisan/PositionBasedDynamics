@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved (`#![total]`, `proved = True`, 0 axioms, 0 `unsafe`) AVX2 SIMD
+//! kernels for `PBD::CubicKernel::W` (`f64x4` and `f32x8`), proved 0-ULP bit-exact
+//! to `positionbaseddynamics_base` scalar specifications.
+
+use core::simd::StdFloat;
+use core::simd::prelude::*;
+use dsp_core::{load_f32x8, load_f64x4, store_f32x8, store_f64x4};
+use positionbaseddynamics_base::{cubic_kernel_w_f32_scalar, cubic_kernel_w_f64_scalar};
+
+#[inline(always)]
+fn cubic_kernel_w_f64x4(
+    dx: f64x4,
+    dy: f64x4,
+    dz: f64x4,
+    vrad: f64x4,
+    vk: f64x4,
+    vhalf: f64x4,
+    vone: f64x4,
+    vtwo: f64x4,
+    vsix: f64x4,
+) -> f64x4
+    requires {
+        ((l : ℕ) → l < 4 → specs.lane_f64 vhalf l ≡ specs.c_half)
+        × ((l : ℕ) → l < 4 → specs.lane_f64 vone l ≡ specs.c_one)
+        × ((l : ℕ) → l < 4 → specs.lane_f64 vtwo l ≡ specs.c_two)
+        × ((l : ℕ) → l < 4 → specs.lane_f64 vsix l ≡ specs.c_six)
+    }
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f64 result l ≡ specs.cubic_w64_spec
+                (specs.lane_f64 dx l)
+                (specs.lane_f64 dy l)
+                (specs.lane_f64 dz l)
+                (specs.lane_f64 vrad l)
+                (specs.lane_f64 vk l)
+    }
+{
+    let sq = ((dx * dx) + (dy * dy)) + (dz * dz);
+    let rl = sq.sqrt();
+    let q = rl / vrad;
+    let q2 = q * q;
+    let q3 = q2 * q;
+    let inner = vk * (((vsix * q3) - (vsix * q2)) + vone);
+    let t = vone - q;
+    let t2 = t * t;
+    let t3 = t2 * t;
+    let outer = vk * (vtwo * t3);
+    q.simd_le(vhalf).select(inner, outer)
+}
+
+#[inline(never)]
+pub fn cubic_kernel_w_f64_batch_opt(
+    dx: &[f64],
+    dy: &[f64],
+    dz: &[f64],
+    radius: f64,
+    k: f64,
+    out: &mut [f64],
+)
+    requires {
+        (length dy.now ≡ length dx.now)
+        × (length dz.now ≡ length dx.now)
+        × (length out.old ≡ length dx.now)
+    }
+    ensures len { length out.new ≡ length dx.now }
+    ensures elems {
+        (j : ℕ) → j < length dx.now →
+            specs.clane_f64 out.new j ≡ specs.cubic_w64_spec
+                (specs.lane_f64 dx.now j)
+                (specs.lane_f64 dy.now j)
+                (specs.lane_f64 dz.now j)
+                radius
+                k
+    }
+{
+    let n = dx.len();
+    let vrad = f64x4::splat(radius);
+    let vk = f64x4::splat(k);
+    let vhalf = f64x4::splat(0.5_f64);
+    let vone = f64x4::splat(1.0_f64);
+    let vtwo = f64x4::splat(2.0_f64);
+    let vsix = f64x4::splat(6.0_f64);
+    let mut i: usize = 0;
+    'w64_opt_main: while i + 4 <= n {
+        let res = cubic_kernel_w_f64x4(
+            load_f64x4(dx, i),
+            load_f64x4(dy, i),
+            load_f64x4(dz, i),
+            vrad,
+            vk,
+            vhalf,
+            vone,
+            vtwo,
+            vsix,
+        );
+        store_f64x4(out, i, res);
+        i += 4;
+    }
+    'w64_opt_tail: while i < n {
+        out[i] = cubic_kernel_w_f64_scalar(dx[i], dy[i], dz[i], radius, k);
+        i += 1;
+    }
+}
+
+#[inline(always)]
+fn cubic_kernel_w_f32x8(
+    dx: f32x8,
+    dy: f32x8,
+    dz: f32x8,
+    vrad: f32x8,
+    vk: f32x8,
+    vhalf: f32x8,
+    vone: f32x8,
+    vtwo: f32x8,
+    vsix: f32x8,
+) -> f32x8
+    requires {
+        ((l : ℕ) → l < 8 → specs.lane_f32 vhalf l ≡ specs.c_half)
+        × ((l : ℕ) → l < 8 → specs.lane_f32 vone l ≡ specs.c_one)
+        × ((l : ℕ) → l < 8 → specs.lane_f32 vtwo l ≡ specs.c_two)
+        × ((l : ℕ) → l < 8 → specs.lane_f32 vsix l ≡ specs.c_six)
+    }
+    ensures {
+        (l : ℕ) → l < 8 →
+            specs.clane_f32 result l ≡ specs.cubic_w32_spec
+                (specs.lane_f32 dx l)
+                (specs.lane_f32 dy l)
+                (specs.lane_f32 dz l)
+                (specs.lane_f32 vrad l)
+                (specs.lane_f32 vk l)
+    }
+{
+    let sq = ((dx * dx) + (dy * dy)) + (dz * dz);
+    let rl = sq.sqrt();
+    let q = rl / vrad;
+    let q2 = q * q;
+    let q3 = q2 * q;
+    let inner = vk * (((vsix * q3) - (vsix * q2)) + vone);
+    let t = vone - q;
+    let t2 = t * t;
+    let t3 = t2 * t;
+    let outer = vk * (vtwo * t3);
+    q.simd_le(vhalf).select(inner, outer)
+}
+
+#[inline(never)]
+pub fn cubic_kernel_w_f32_batch_opt(
+    dx: &[f32],
+    dy: &[f32],
+    dz: &[f32],
+    radius: f32,
+    k: f32,
+    out: &mut [f32],
+)
+    requires {
+        (length dy.now ≡ length dx.now)
+        × (length dz.now ≡ length dx.now)
+        × (length out.old ≡ length dx.now)
+    }
+    ensures len { length out.new ≡ length dx.now }
+    ensures elems {
+        (j : ℕ) → j < length dx.now →
+            specs.clane_f32 out.new j ≡ specs.cubic_w32_spec
+                (specs.lane_f32 dx.now j)
+                (specs.lane_f32 dy.now j)
+                (specs.lane_f32 dz.now j)
+                radius
+                k
+    }
+{
+    let n = dx.len();
+    let vrad = f32x8::splat(radius);
+    let vk = f32x8::splat(k);
+    let vhalf = f32x8::splat(0.5_f32);
+    let vone = f32x8::splat(1.0_f32);
+    let vtwo = f32x8::splat(2.0_f32);
+    let vsix = f32x8::splat(6.0_f32);
+    let mut i: usize = 0;
+    'w32_opt_main: while i + 8 <= n {
+        let res = cubic_kernel_w_f32x8(
+            load_f32x8(dx, i),
+            load_f32x8(dy, i),
+            load_f32x8(dz, i),
+            vrad,
+            vk,
+            vhalf,
+            vone,
+            vtwo,
+            vsix,
+        );
+        store_f32x8(out, i, res);
+        i += 8;
+    }
+    'w32_opt_tail: while i < n {
+        out[i] = cubic_kernel_w_f32_scalar(dx[i], dy[i], dz[i], radius, k);
+        i += 1;
+    }
+}
+
+#[test]
+#[partial]
+fn test_cubic_w_opt_matches_base_f64() {
+    let dx = [0.0_f64, 0.02, 0.04, 0.05, 0.06, 0.075, 0.09, 0.1, 0.03];
+    let dy = [0.0_f64, 0.01, -0.02, 0.0, 0.02, -0.01, 0.01, 0.0, 0.04];
+    let dz = [0.0_f64, -0.01, 0.01, 0.0, -0.02, 0.02, 0.0, 0.0, 0.0];
+    let mut out_opt = [0.0_f64; 9];
+    let h = 0.1_f64;
+    let k = 2546.479089470325_f64;
+    cubic_kernel_w_f64_batch_opt(&dx, &dy, &dz, h, k, &mut out_opt);
+    assert_eq!(out_opt[0].to_bits(), cubic_kernel_w_f64_scalar(dx[0], dy[0], dz[0], h, k).to_bits());
+    assert_eq!(out_opt[1].to_bits(), cubic_kernel_w_f64_scalar(dx[1], dy[1], dz[1], h, k).to_bits());
+    assert_eq!(out_opt[2].to_bits(), cubic_kernel_w_f64_scalar(dx[2], dy[2], dz[2], h, k).to_bits());
+    assert_eq!(out_opt[3].to_bits(), cubic_kernel_w_f64_scalar(dx[3], dy[3], dz[3], h, k).to_bits());
+    assert_eq!(out_opt[4].to_bits(), cubic_kernel_w_f64_scalar(dx[4], dy[4], dz[4], h, k).to_bits());
+    assert_eq!(out_opt[5].to_bits(), cubic_kernel_w_f64_scalar(dx[5], dy[5], dz[5], h, k).to_bits());
+    assert_eq!(out_opt[6].to_bits(), cubic_kernel_w_f64_scalar(dx[6], dy[6], dz[6], h, k).to_bits());
+    assert_eq!(out_opt[7].to_bits(), cubic_kernel_w_f64_scalar(dx[7], dy[7], dz[7], h, k).to_bits());
+    assert_eq!(out_opt[8].to_bits(), cubic_kernel_w_f64_scalar(dx[8], dy[8], dz[8], h, k).to_bits());
+}
+
+#[test]
+#[partial]
+fn test_cubic_w_opt_matches_base_f32() {
+    let dx = [0.0_f32, 0.02, 0.04, 0.05, 0.06, 0.075, 0.09, 0.1, 0.03, 0.08, 0.01];
+    let dy = [0.0_f32, 0.01, -0.02, 0.0, 0.02, -0.01, 0.01, 0.0, 0.04, -0.01, 0.02];
+    let dz = [0.0_f32, -0.01, 0.01, 0.0, -0.02, 0.02, 0.0, 0.0, 0.0, 0.01, -0.02];
+    let mut out_opt = [0.0_f32; 11];
+    let h = 0.1_f32;
+    let k = 2546.479_f32;
+    cubic_kernel_w_f32_batch_opt(&dx, &dy, &dz, h, k, &mut out_opt);
+    assert_eq!(out_opt[0].to_bits(), cubic_kernel_w_f32_scalar(dx[0], dy[0], dz[0], h, k).to_bits());
+    assert_eq!(out_opt[3].to_bits(), cubic_kernel_w_f32_scalar(dx[3], dy[3], dz[3], h, k).to_bits());
+    assert_eq!(out_opt[5].to_bits(), cubic_kernel_w_f32_scalar(dx[5], dy[5], dz[5], h, k).to_bits());
+    assert_eq!(out_opt[7].to_bits(), cubic_kernel_w_f32_scalar(dx[7], dy[7], dz[7], h, k).to_bits());
+    assert_eq!(out_opt[8].to_bits(), cubic_kernel_w_f32_scalar(dx[8], dy[8], dz[8], h, k).to_bits());
+    assert_eq!(out_opt[9].to_bits(), cubic_kernel_w_f32_scalar(dx[9], dy[9], dz[9], h, k).to_bits());
+    assert_eq!(out_opt[10].to_bits(), cubic_kernel_w_f32_scalar(dx[10], dy[10], dz[10], h, k).to_bits());
+}

@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI FFI bridge exporting proved scalar (`base`) and AVX2 (`opt`)
+//! `PBD::CubicKernel::W` batch kernels (`binary64` and `binary32`).
+
+use positionbaseddynamics_base::{cubic_kernel_w_f32_batch_base, cubic_kernel_w_f64_batch_base};
+use positionbaseddynamics_opt::{cubic_kernel_w_f32_batch_opt, cubic_kernel_w_f64_batch_opt};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pbd_cubic_w_f64_base(
+    dx: &[f64],
+    dy: &[f64],
+    dz: &[f64],
+    radius: f64,
+    k: f64,
+    out: &mut [f64],
+) -> i32 {
+    let n = dx.len();
+    if dy.len() != n || dz.len() != n || out.len() != n {
+        return -1;
+    }
+    cubic_kernel_w_f64_batch_base(dx, dy, dz, radius, k, out);
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pbd_cubic_w_f64_opt(
+    dx: &[f64],
+    dy: &[f64],
+    dz: &[f64],
+    radius: f64,
+    k: f64,
+    out: &mut [f64],
+) -> i32 {
+    let n = dx.len();
+    if dy.len() != n || dz.len() != n || out.len() != n {
+        return -1;
+    }
+    cubic_kernel_w_f64_batch_opt(dx, dy, dz, radius, k, out);
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pbd_cubic_w_f32_base(
+    dx: &[f32],
+    dy: &[f32],
+    dz: &[f32],
+    radius: f32,
+    k: f32,
+    out: &mut [f32],
+) -> i32 {
+    let n = dx.len();
+    if dy.len() != n || dz.len() != n || out.len() != n {
+        return -1;
+    }
+    cubic_kernel_w_f32_batch_base(dx, dy, dz, radius, k, out);
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pbd_cubic_w_f32_opt(
+    dx: &[f32],
+    dy: &[f32],
+    dz: &[f32],
+    radius: f32,
+    k: f32,
+    out: &mut [f32],
+) -> i32 {
+    let n = dx.len();
+    if dy.len() != n || dz.len() != n || out.len() != n {
+        return -1;
+    }
+    cubic_kernel_w_f32_batch_opt(dx, dy, dz, radius, k, out);
+    0
+}

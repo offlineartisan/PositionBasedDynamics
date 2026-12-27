@@ -1,0 +1,140 @@
+-- SPDX-License-Identifier: MIT
+-- Specifications for PositionBasedDynamics CubicKernel::W proved kernels (Regime B & C).
+-- Re-exports shared primitives from `@rattle_dsp_proofs//dsp_core` without duplication.
+
+pub from Rattle.dsp_core.specs.Lanes use clane_f32, clane_f64, lane_f32, lane_f64, zero32, zero64
+from RattleIeee.Arithmetic use add, div, mul, sqrt, sub
+from RattleIeee.Compare use le
+pub from RattleIeee.Float use Float, binary32, binary64, canonicalize, fin
+from RattleIntegers.Integer use negsuc, pos
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use whole, 𝟙, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌-◌ as ◌-ℝ◌
+from reals.Rational.Rat use ℚ, 𝟙 as 𝟙ℚ, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌, ◌/◌ as ◌/ℚ◌
+from std.Bool use cond, false
+
+-- Exact IEEE-754 spline constants (0.5, 1.0, 2.0, 6.0): fin false m e represents m * 2^e.
+-- Binary32 and binary64 share exact dyadic values for 0.5, 1.0, 2.0, and 6.0.
+abbrev pub c_half : Float
+c_half = fin false 1 (negsuc 0)
+
+abbrev pub c_one : Float
+c_one = fin false 1 (pos 0)
+
+abbrev pub c_two : Float
+c_two = fin false 1 (pos 1)
+
+abbrev pub c_six : Float
+c_six = fin false 3 (pos 1)
+
+-- ============================================================================
+-- 1. Regime B: Exact IEEE-754 binary64 specification of CubicKernel::W
+-- ============================================================================
+
+abbrev pub cubic_inner64 : Float → Float → Float
+cubic_inner64 q k =
+    let q2 = mul binary64 q q in
+    let q3 = mul binary64 q2 q in
+    let term = add binary64 (sub binary64 (mul binary64 c_six q3) (mul binary64 c_six q2)) c_one in
+    mul binary64 k term
+
+abbrev pub cubic_outer64 : Float → Float → Float
+cubic_outer64 q k =
+    let t = sub binary64 c_one q in
+    let t2 = mul binary64 t t in
+    let t3 = mul binary64 t2 t in
+    mul binary64 k (mul binary64 c_two t3)
+
+abbrev pub cubic_w64_from_q : Float → Float → Float
+cubic_w64_from_q q k = cond (le q c_half) (cubic_inner64 q k) (cubic_outer64 q k)
+
+abbrev pub vec3_norm64 : Float → Float → Float → Float
+vec3_norm64 dx dy dz =
+    sqrt binary64 (add binary64 (add binary64 (mul binary64 dx dx) (mul binary64 dy dy)) (mul binary64 dz dz))
+
+abbrev pub cubic_w64_spec : Float → Float → Float → Float → Float → Float
+cubic_w64_spec dx dy dz radius k =
+    let rl = vec3_norm64 dx dy dz in
+    let q = div binary64 rl radius in
+    cubic_w64_from_q q k
+
+-- ============================================================================
+-- 2. Regime B: Exact IEEE-754 binary32 specification of CubicKernel::W
+-- ============================================================================
+
+abbrev pub cubic_inner32 : Float → Float → Float
+cubic_inner32 q k =
+    let q2 = mul binary32 q q in
+    let q3 = mul binary32 q2 q in
+    let term = add binary32 (sub binary32 (mul binary32 c_six q3) (mul binary32 c_six q2)) c_one in
+    mul binary32 k term
+
+abbrev pub cubic_outer32 : Float → Float → Float
+cubic_outer32 q k =
+    let t = sub binary32 c_one q in
+    let t2 = mul binary32 t t in
+    let t3 = mul binary32 t2 t in
+    mul binary32 k (mul binary32 c_two t3)
+
+abbrev pub cubic_w32_from_q : Float → Float → Float
+cubic_w32_from_q q k = cond (le q c_half) (cubic_inner32 q k) (cubic_outer32 q k)
+
+abbrev pub vec3_norm32 : Float → Float → Float → Float
+vec3_norm32 dx dy dz =
+    sqrt binary32 (add binary32 (add binary32 (mul binary32 dx dx) (mul binary32 dy dy)) (mul binary32 dz dz))
+
+abbrev pub cubic_w32_spec : Float → Float → Float → Float → Float → Float
+cubic_w32_spec dx dy dz radius k =
+    let rl = vec3_norm32 dx dy dz in
+    let q = div binary32 rl radius in
+    cubic_w32_from_q q k
+
+-- ============================================================================
+-- 3. Regime C: Exact rational (ℚ) & real (ℝ) cubic B-spline specifications
+-- ============================================================================
+
+abbrev pub q2 : ℚ
+q2 = 𝟙ℚ +ℚ 𝟙ℚ
+
+abbrev pub q6 : ℚ
+q6 = q2 +ℚ q2 +ℚ q2
+
+abbrev pub q12 : ℚ
+q12 = q6 +ℚ q6
+
+abbrev pub q18 : ℚ
+q18 = q12 +ℚ q6
+
+abbrev pub q36 : ℚ
+q36 = q18 +ℚ q18
+
+abbrev pub cubic_inner_q : ℚ → ℚ
+cubic_inner_q q = q6 *ℚ (q *ℚ q *ℚ q) -ℚ q6 *ℚ (q *ℚ q) +ℚ 𝟙ℚ
+
+abbrev pub cubic_outer_q : ℚ → ℚ
+cubic_outer_q q =
+    let t = 𝟙ℚ -ℚ q in
+    q2 *ℚ (t *ℚ t *ℚ t)
+
+abbrev pub cubic_inner_deriv_q : ℚ → ℚ
+cubic_inner_deriv_q q = q18 *ℚ (q *ℚ q) -ℚ q12 *ℚ q
+
+abbrev pub cubic_outer_deriv_q : ℚ → ℚ
+cubic_outer_deriv_q q =
+    let t = 𝟙ℚ -ℚ q in
+    (𝟙ℚ -ℚ 𝟙ℚ -ℚ q6) *ℚ (t *ℚ t)
+
+abbrev pub cubic_inner_d2_q : ℚ → ℚ
+cubic_inner_d2_q q = q36 *ℚ q -ℚ q12
+
+abbrev pub cubic_outer_d2_q : ℚ → ℚ
+cubic_outer_d2_q q = q12 *ℚ (𝟙ℚ -ℚ q)
+
+abbrev pub cubic_outer_r : ℝ → ℝ → ℝ
+cubic_outer_r q k =
+    let t = 𝟙 -ℝ q in
+    k *ℝ (whole 2 *ℝ ((t *ℝ t) *ℝ t))
+
+abbrev pub cubic_inner_r : ℝ → ℝ → ℝ
+cubic_inner_r q k =
+    k *ℝ (((whole 6 *ℝ ((q *ℝ q) *ℝ q)) -ℝ (whole 6 *ℝ (q *ℝ q))) +ℝ 𝟙)

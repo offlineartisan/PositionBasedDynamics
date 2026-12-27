@@ -1,0 +1,195 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Numbers.Simd use bools
+from Rattle.dsp_core.specs.Lemmas.Canon use
+    canon, canon_cond, le_canon_l, sqrt-canon
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use
+    elem_lane_f32, simd_add_cc, simd_add_cr, simd_div_cr, simd_le, simd_mul,
+    simd_mul_cc, simd_mul_cr, simd_mul_rc, simd_select, simd_sqrt, simd_sub_cc,
+    simd_sub_rc, splat_lane_eq
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use
+    elem_lane_f64, simd_add64_cc, simd_add64_cr, simd_div64_cr, simd_le64, simd_mul64,
+    simd_mul64_cc, simd_mul64_cr, simd_mul64_rc, simd_select64, simd_sqrt64, simd_sub64_cc,
+    simd_sub64_rc
+use Rattle.positionbaseddynamics_opt.crate.needs
+from Rattle.positionbaseddynamics_opt.specs use
+    c_half, c_one, c_six, c_two, clane_f32, clane_f64, cubic_w32_spec, cubic_w64_spec,
+    lane_f32, lane_f64
+from RattleIeee.Compare use le as fle
+from RattleIeee.Float use binary32, binary64, canonicalize
+from native.List use elements, get_or, length, length-set, length-zip_with, set
+from std.Bool use cond, false
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements, length-set)
+
+-- ============================================================================
+-- 1. Binary64 AVX2 `f64x4` kernel & batch proofs
+-- ============================================================================
+
+pub cubic_kernel_w_f64x4-returns {𝓁} : needs.cubic_kernel_w_f64x4-returns-goal {𝓁}
+cubic_kernel_w_f64x4-returns known l lt =
+    let hdx2 = simd_mul64 known.args.dx known.args.dx known.mul.result l known.mul.ensures.value omega omega in
+    let hdy2 = simd_mul64 known.args.dy known.args.dy known.mul-2.result l known.mul-2.ensures.value omega omega in
+    let hdz2 = simd_mul64 known.args.dz known.args.dz known.mul-3.result l known.mul-3.ensures.value omega omega in
+    let hxy  = simd_add64_cc known.mul.result known.mul-2.result known.add.result l known.add.ensures.value omega omega in
+    let hsq  = simd_add64_cc known.add.result known.mul-3.result known.add-sq.result l known.add-sq.ensures.value omega omega in
+    let hrl  = simd_sqrt64 known.add-sq.result known.sqrt-rl.result l known.sqrt-rl.ensures.value omega in
+    let hrl' = hrl ∙ sym (sqrt-canon binary64 (lane_f64 known.add-sq.result l)) in
+    let hq   = simd_div64_cr known.sqrt-rl.result known.args.vrad known.div-q.result l known.div-q.ensures.value omega omega in
+    let hq2  = simd_mul64_cc known.div-q.result known.div-q.result known.mul-q2.result l known.mul-q2.ensures.value omega omega in
+    let hq3  = simd_mul64_cc known.mul-q2.result known.div-q.result known.mul-q3.result l known.mul-q3.ensures.value omega omega in
+    let h6q3 = simd_mul64_rc known.args.vsix known.mul-q3.result known.mul-4.result l known.mul-4.ensures.value omega omega in
+    let h6q2 = simd_mul64_rc known.args.vsix known.mul-q2.result known.mul-5.result l known.mul-5.ensures.value omega omega in
+    let hdif = simd_sub64_cc known.mul-4.result known.mul-5.result known.sub.result l known.sub.ensures.value omega omega in
+    let hpol = simd_add64_cr known.sub.result known.args.vone known.add-2.result l known.add-2.ensures.value omega omega in
+    let hinn = simd_mul64_rc known.args.vk known.add-2.result known.mul-inner.result l known.mul-inner.ensures.value omega omega in
+    let ht   = simd_sub64_rc known.args.vone known.div-q.result known.sub-t.result l known.sub-t.ensures.value omega omega in
+    let ht2  = simd_mul64_cc known.sub-t.result known.sub-t.result known.mul-t2.result l known.mul-t2.ensures.value omega omega in
+    let ht3  = simd_mul64_cc known.mul-t2.result known.sub-t.result known.mul-t3.result l known.mul-t3.ensures.value omega omega in
+    let h2t3 = simd_mul64_rc known.args.vtwo known.mul-t3.result known.mul-6.result l known.mul-6.ensures.value omega omega in
+    let hout = simd_mul64_rc known.args.vk known.mul-6.result known.mul-outer.result l known.mul-outer.ensures.value omega omega in
+    let hcmp = simd_le64 known.div-q.result known.args.vhalf known.simd_le.result l known.simd_le.ensures.value omega omega in
+    let hcmp' = hcmp ∙ sym (le_canon_l (lane_f64 known.div-q.result l) (lane_f64 known.args.vhalf l)) in
+    let hml  = ap length known.simd_le.ensures.value ∙ length-zip_with fle known.div-q.result known.args.vhalf in
+    let hsel = simd_select64 known.simd_le.result known.mul-inner.result known.mul-outer.result known.select.result l known.select.ensures.value (omega hml) omega omega in
+    let hcsel = ap canonicalize hsel ∙ canon_cond (get_or (bools known.simd_le.result) l false) (lane_f64 known.mul-inner.result l) (lane_f64 known.mul-outer.result l) in
+    let hh = known.requires.0 l lt in
+    let h1 = known.requires.1 l lt in
+    let h2 = known.requires.2 l lt in
+    let h6 = known.requires.3 l lt in
+    grind_qf only (hcsel, hcmp', hinn, hout, hpol, hdif, h6q3, h6q2, hq3, hq2, h2t3, ht3, ht2, ht, hq, hrl', hsq, hxy, hdx2, hdy2, hdz2, hh, h1, h2, h6)
+
+pub cubic_kernel_w_f64_batch_opt-w64_opt_main-preserved {𝓁} : needs.cubic_kernel_w_f64_batch_opt-w64_opt_main-preserved-goal {𝓁}
+cubic_kernel_w_f64_batch_opt-w64_opt_main-preserved known =
+    let i = known.w64_opt_main.i in
+    let prev = known.w64_opt_main.invariant.2 in
+    ( omega
+    , omega known.store_f64x4.ensures.len
+    , λ j hlt.
+        let c : (j < i) ⊎ (i ≤ j) = omega in
+        elim c [
+          | inl lt_i ↦ ap canonicalize (known.store_f64x4.ensures.before j lt_i) ∙ prev j lt_i
+          | inr ge_i ↦
+              let l = j - i in
+              let hl : l < 4 = omega in
+              let hj : i + l ≡ j = omega only ge_i in
+              let hst = ap (λ idx. clane_f64 known.borrow-store_f64x4.new idx) (sym hj) ∙ ap canonicalize (known.store_f64x4.ensures.inside l hl) in
+              let hk  = known.cubic_kernel_w_f64x4-res.ensures.value l hl in
+              let lx  = known.load_f64x4.ensures.value l hl ∙ ap (lane_f64 known.args.dx.now) hj in
+              let ly  = known.load_f64x4-2.ensures.value l hl ∙ ap (lane_f64 known.args.dy.now) hj in
+              let lz  = known.load_f64x4-3.ensures.value l hl ∙ ap (lane_f64 known.args.dz.now) hj in
+              let lr  = splat_lane_eq 4 known.args.radius known.splat-vrad.result l known.splat-vrad.ensures.value hl in
+              let lk  = splat_lane_eq 4 known.args.k known.splat-vk.result l known.splat-vk.ensures.value hl in
+              grind_qf only (hst, hk, lx, ly, lz, lr, lk)
+        ]
+    )
+
+pub cubic_kernel_w_f64_batch_opt-w64_opt_tail-preserved {𝓁} : needs.cubic_kernel_w_f64_batch_opt-w64_opt_tail-preserved-goal {𝓁}
+cubic_kernel_w_f64_batch_opt-w64_opt_tail-preserved known =
+    let i = known.w64_opt_tail.i in
+    let prev = known.w64_opt_tail.invariant.2 in
+    let v = known.cubic_kernel_w_f64_scalar-out.result in
+    ( omega
+    , omega (length-set known.w64_opt_tail.out i v)
+    , λ j hlt.
+        let c : (j < i) ⊎ (j ≡ i) = omega in
+        elim c [
+          | inl lt_i ↦ grind only (elements, prev j lt_i, lt_i)
+          | inr eq_i ↦
+              let ho : lane_f64 (set known.w64_opt_tail.out i v) j ≡ v =
+                  grind only (elements, eq_i, known.w64_opt_tail.invariant.1, known.w64_opt_tail-test.is, known.len-n.ensures.value) in
+              let hx = elem_lane_f64 known.args.dx.now i j known.element-dx.value eq_i known.element-dx.is in
+              let hy = elem_lane_f64 known.args.dy.now i j known.element-dy.value eq_i known.element-dy.is in
+              let hz = elem_lane_f64 known.args.dz.now i j known.element-dz.value eq_i known.element-dz.is in
+              grind only (ap canonicalize ho, known.cubic_kernel_w_f64_scalar-out.ensures.value, hx, hy, hz)
+        ]
+    )
+
+-- ============================================================================
+-- 2. Binary32 AVX2 `f32x8` kernel & batch proofs
+-- ============================================================================
+
+pub cubic_kernel_w_f32x8-returns {𝓁} : needs.cubic_kernel_w_f32x8-returns-goal {𝓁}
+cubic_kernel_w_f32x8-returns known l lt =
+    let hdx2 = simd_mul known.args.dx known.args.dx known.mul.result l known.mul.ensures.value omega omega in
+    let hdy2 = simd_mul known.args.dy known.args.dy known.mul-2.result l known.mul-2.ensures.value omega omega in
+    let hdz2 = simd_mul known.args.dz known.args.dz known.mul-3.result l known.mul-3.ensures.value omega omega in
+    let hxy  = simd_add_cc known.mul.result known.mul-2.result known.add.result l known.add.ensures.value omega omega in
+    let hsq  = simd_add_cc known.add.result known.mul-3.result known.add-sq.result l known.add-sq.ensures.value omega omega in
+    let hrl  = simd_sqrt known.add-sq.result known.sqrt-rl.result l known.sqrt-rl.ensures.value omega in
+    let hrl' = hrl ∙ sym (sqrt-canon binary32 (lane_f32 known.add-sq.result l)) in
+    let hq   = simd_div_cr known.sqrt-rl.result known.args.vrad known.div-q.result l known.div-q.ensures.value omega omega in
+    let hq2  = simd_mul_cc known.div-q.result known.div-q.result known.mul-q2.result l known.mul-q2.ensures.value omega omega in
+    let hq3  = simd_mul_cc known.mul-q2.result known.div-q.result known.mul-q3.result l known.mul-q3.ensures.value omega omega in
+    let h6q3 = simd_mul_rc known.args.vsix known.mul-q3.result known.mul-4.result l known.mul-4.ensures.value omega omega in
+    let h6q2 = simd_mul_rc known.args.vsix known.mul-q2.result known.mul-5.result l known.mul-5.ensures.value omega omega in
+    let hdif = simd_sub_cc known.mul-4.result known.mul-5.result known.sub.result l known.sub.ensures.value omega omega in
+    let hpol = simd_add_cr known.sub.result known.args.vone known.add-2.result l known.add-2.ensures.value omega omega in
+    let hinn = simd_mul_rc known.args.vk known.add-2.result known.mul-inner.result l known.mul-inner.ensures.value omega omega in
+    let ht   = simd_sub_rc known.args.vone known.div-q.result known.sub-t.result l known.sub-t.ensures.value omega omega in
+    let ht2  = simd_mul_cc known.sub-t.result known.sub-t.result known.mul-t2.result l known.mul-t2.ensures.value omega omega in
+    let ht3  = simd_mul_cc known.mul-t2.result known.sub-t.result known.mul-t3.result l known.mul-t3.ensures.value omega omega in
+    let h2t3 = simd_mul_rc known.args.vtwo known.mul-t3.result known.mul-6.result l known.mul-6.ensures.value omega omega in
+    let hout = simd_mul_rc known.args.vk known.mul-6.result known.mul-outer.result l known.mul-outer.ensures.value omega omega in
+    let hcmp = simd_le known.div-q.result known.args.vhalf known.simd_le.result l known.simd_le.ensures.value omega omega in
+    let hcmp' = hcmp ∙ sym (le_canon_l (lane_f32 known.div-q.result l) (lane_f32 known.args.vhalf l)) in
+    let hml  = ap length known.simd_le.ensures.value ∙ length-zip_with fle known.div-q.result known.args.vhalf in
+    let hsel = simd_select known.simd_le.result known.mul-inner.result known.mul-outer.result known.select.result l known.select.ensures.value (omega hml) omega omega in
+    let hcsel = ap canonicalize hsel ∙ canon_cond (get_or (bools known.simd_le.result) l false) (lane_f32 known.mul-inner.result l) (lane_f32 known.mul-outer.result l) in
+    let hh = known.requires.0 l lt in
+    let h1 = known.requires.1 l lt in
+    let h2 = known.requires.2 l lt in
+    let h6 = known.requires.3 l lt in
+    grind_qf only (hcsel, hcmp', hinn, hout, hpol, hdif, h6q3, h6q2, hq3, hq2, h2t3, ht3, ht2, ht, hq, hrl', hsq, hxy, hdx2, hdy2, hdz2, hh, h1, h2, h6)
+
+pub cubic_kernel_w_f32_batch_opt-w32_opt_main-preserved {𝓁} : needs.cubic_kernel_w_f32_batch_opt-w32_opt_main-preserved-goal {𝓁}
+cubic_kernel_w_f32_batch_opt-w32_opt_main-preserved known =
+    let i = known.w32_opt_main.i in
+    let prev = known.w32_opt_main.invariant.2 in
+    ( omega
+    , omega known.store_f32x8.ensures.len
+    , λ j hlt.
+        let c : (j < i) ⊎ (i ≤ j) = omega in
+        elim c [
+          | inl lt_i ↦ ap canonicalize (known.store_f32x8.ensures.before j lt_i) ∙ prev j lt_i
+          | inr ge_i ↦
+              let l = j - i in
+              let hl : l < 8 = omega in
+              let hj : i + l ≡ j = omega only ge_i in
+              let hst = ap (λ idx. clane_f32 known.borrow-store_f32x8.new idx) (sym hj) ∙ ap canonicalize (known.store_f32x8.ensures.inside l hl) in
+              let hk  = known.cubic_kernel_w_f32x8-res.ensures.value l hl in
+              let lx  = known.load_f32x8.ensures.value l hl ∙ ap (lane_f32 known.args.dx.now) hj in
+              let ly  = known.load_f32x8-2.ensures.value l hl ∙ ap (lane_f32 known.args.dy.now) hj in
+              let lz  = known.load_f32x8-3.ensures.value l hl ∙ ap (lane_f32 known.args.dz.now) hj in
+              let lr  = splat_lane_eq 8 known.args.radius known.splat-vrad.result l known.splat-vrad.ensures.value hl in
+              let lk  = splat_lane_eq 8 known.args.k known.splat-vk.result l known.splat-vk.ensures.value hl in
+              grind_qf only (hst, hk, lx, ly, lz, lr, lk)
+        ]
+    )
+
+pub cubic_kernel_w_f32_batch_opt-w32_opt_tail-preserved {𝓁} : needs.cubic_kernel_w_f32_batch_opt-w32_opt_tail-preserved-goal {𝓁}
+cubic_kernel_w_f32_batch_opt-w32_opt_tail-preserved known =
+    let i = known.w32_opt_tail.i in
+    let prev = known.w32_opt_tail.invariant.2 in
+    let v = known.cubic_kernel_w_f32_scalar-out.result in
+    ( omega
+    , omega (length-set known.w32_opt_tail.out i v)
+    , λ j hlt.
+        let c : (j < i) ⊎ (j ≡ i) = omega in
+        elim c [
+          | inl lt_i ↦ grind only (elements, prev j lt_i, lt_i)
+          | inr eq_i ↦
+              let ho : lane_f32 (set known.w32_opt_tail.out i v) j ≡ v =
+                  grind only (elements, eq_i, known.w32_opt_tail.invariant.1, known.w32_opt_tail-test.is, known.len-n.ensures.value) in
+              let hx = elem_lane_f32 known.args.dx.now i j known.element-dx.value eq_i known.element-dx.is in
+              let hy = elem_lane_f32 known.args.dy.now i j known.element-dy.value eq_i known.element-dy.is in
+              let hz = elem_lane_f32 known.args.dz.now i j known.element-dz.value eq_i known.element-dz.is in
+              grind only (ap canonicalize ho, known.cubic_kernel_w_f32_scalar-out.ensures.value, hx, hy, hz)
+        ]
+    )

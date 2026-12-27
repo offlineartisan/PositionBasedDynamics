@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! Formally proved (`#![total]`, `proved = True`, 0 axioms, 0 `unsafe`) scalar
+//! reference kernels for `PBD::CubicKernel::W` (`binary64` and `binary32`),
+//! reusing `@rattle_dsp_proofs//dsp_core` primitives.
+
+use dsp_core::{
+    add32, add64, div32, div64, mul32, mul64, sqrt32_total, sqrt64_total, sub32, sub64,
+};
+
+ghost { from RattleIeee.Float use canonicalize };
+
+#[inline(always)]
+pub fn cubic_kernel_w_f64_scalar(dx: f64, dy: f64, dz: f64, radius: f64, k: f64) -> f64
+    ensures { canonicalize result ≡ specs.cubic_w64_spec dx dy dz radius k }
+{
+    let sq = add64(add64(mul64(dx, dx), mul64(dy, dy)), mul64(dz, dz));
+    let rl = sqrt64_total(sq);
+    let q = div64(rl, radius);
+    if q <= 0.5_f64 {
+        let q2 = mul64(q, q);
+        let q3 = mul64(q2, q);
+        let poly = add64(sub64(mul64(6.0_f64, q3), mul64(6.0_f64, q2)), 1.0_f64);
+        mul64(k, poly)
+    } else {
+        let t = sub64(1.0_f64, q);
+        let t2 = mul64(t, t);
+        let t3 = mul64(t2, t);
+        mul64(k, mul64(2.0_f64, t3))
+    }
+}
+
+#[inline(never)]
+pub fn cubic_kernel_w_f64_batch_base(
+    dx: &[f64],
+    dy: &[f64],
+    dz: &[f64],
+    radius: f64,
+    k: f64,
+    out: &mut [f64],
+)
+    requires {
+        (length dy.now ≡ length dx.now)
+        × (length dz.now ≡ length dx.now)
+        × (length out.old ≡ length dx.now)
+    }
+    ensures len { length out.new ≡ length dx.now }
+    ensures elems {
+        (j : ℕ) → j < length dx.now →
+            specs.clane_f64 out.new j ≡ specs.cubic_w64_spec
+                (specs.lane_f64 dx.now j)
+                (specs.lane_f64 dy.now j)
+                (specs.lane_f64 dz.now j)
+                radius
+                k
+    }
+{
+    let n = dx.len();
+    let mut i: usize = 0;
+    'w64_base: while i < n {
+        out[i] = cubic_kernel_w_f64_scalar(dx[i], dy[i], dz[i], radius, k);
+        i += 1;
+    }
+}
+
+#[inline(always)]
+pub fn cubic_kernel_w_f32_scalar(dx: f32, dy: f32, dz: f32, radius: f32, k: f32) -> f32
+    ensures { canonicalize result ≡ specs.cubic_w32_spec dx dy dz radius k }
+{
+    let sq = add32(add32(mul32(dx, dx), mul32(dy, dy)), mul32(dz, dz));
+    let rl = sqrt32_total(sq);
+    let q = div32(rl, radius);
+    if q <= 0.5_f32 {
+        let q2 = mul32(q, q);
+        let q3 = mul32(q2, q);
+        let poly = add32(sub32(mul32(6.0_f32, q3), mul32(6.0_f32, q2)), 1.0_f32);
+        mul32(k, poly)
+    } else {
+        let t = sub32(1.0_f32, q);
+        let t2 = mul32(t, t);
+        let t3 = mul32(t2, t);
+        mul32(k, mul32(2.0_f32, t3))
+    }
+}
+
+#[inline(never)]
+pub fn cubic_kernel_w_f32_batch_base(
+    dx: &[f32],
+    dy: &[f32],
+    dz: &[f32],
+    radius: f32,
+    k: f32,
+    out: &mut [f32],
+)
+    requires {
+        (length dy.now ≡ length dx.now)
+        × (length dz.now ≡ length dx.now)
+        × (length out.old ≡ length dx.now)
+    }
+    ensures len { length out.new ≡ length dx.now }
+    ensures elems {
+        (j : ℕ) → j < length dx.now →
+            specs.clane_f32 out.new j ≡ specs.cubic_w32_spec
+                (specs.lane_f32 dx.now j)
+                (specs.lane_f32 dy.now j)
+                (specs.lane_f32 dz.now j)
+                radius
+                k
+    }
+{
+    let n = dx.len();
+    let mut i: usize = 0;
+    'w32_base: while i < n {
+        out[i] = cubic_kernel_w_f32_scalar(dx[i], dy[i], dz[i], radius, k);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_cubic_w_scalar_endpoints() {
+    let h = 1.0_f64;
+    let k = 1.0_f64;
+    assert_eq!(cubic_kernel_w_f64_scalar(0.0_f64, 0.0_f64, 0.0_f64, h, k), 1.0_f64);
+    assert_eq!(cubic_kernel_w_f64_scalar(0.5_f64, 0.0_f64, 0.0_f64, h, k), 0.25_f64);
+    assert_eq!(cubic_kernel_w_f64_scalar(0.75_f64, 0.0_f64, 0.0_f64, h, k), 0.03125_f64);
+    assert_eq!(cubic_kernel_w_f64_scalar(1.0_f64, 0.0_f64, 0.0_f64, h, k), 0.0_f64);
+
+    let hf = 1.0_f32;
+    let kf = 1.0_f32;
+    assert_eq!(cubic_kernel_w_f32_scalar(0.0_f32, 0.0_f32, 0.0_f32, hf, kf), 1.0_f32);
+    assert_eq!(cubic_kernel_w_f32_scalar(0.5_f32, 0.0_f32, 0.0_f32, hf, kf), 0.25_f32);
+    assert_eq!(cubic_kernel_w_f32_scalar(0.75_f32, 0.0_f32, 0.0_f32, hf, kf), 0.03125_f32);
+    assert_eq!(cubic_kernel_w_f32_scalar(1.0_f32, 0.0_f32, 0.0_f32, hf, kf), 0.0_f32);
+}
+
+#[test]
+fn test_cubic_w_batch_base() {
+    let dx = [0.0_f64, 0.25_f64, 0.5_f64, 0.75_f64, 1.0_f64];
+    let dy = [0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64];
+    let dz = [0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64];
+    let mut out = [0.0_f64; 5];
+    cubic_kernel_w_f64_batch_base(&dx, &dy, &dz, 1.0_f64, 8.0_f64, &mut out);
+    assert_eq!(out[0], 8.0_f64);
+    assert_eq!(out[2], 2.0_f64);
+    assert_eq!(out[3], 0.25_f64);
+    assert_eq!(out[4], 0.0_f64);
+
+    let dxf = [0.0_f32, 0.25_f32, 0.5_f32, 0.75_f32, 1.0_f32];
+    let dyf = [0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32];
+    let dzf = [0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32];
+    let mut outf = [0.0_f32; 5];
+    cubic_kernel_w_f32_batch_base(&dxf, &dyf, &dzf, 1.0_f32, 8.0_f32, &mut outf);
+    assert_eq!(outf[0], 8.0_f32);
+    assert_eq!(outf[2], 2.0_f32);
+    assert_eq!(outf[3], 0.25_f32);
+    assert_eq!(outf[4], 0.0_f32);
+}

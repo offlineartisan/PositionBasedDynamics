@@ -1,0 +1,145 @@
+-- SPDX-License-Identifier: MIT
+-- Regime C mathematical & IEEE-754 forward-error theorems for CubicKernel::W (0 axioms):
+--   1. Exact ℚ cubic B-spline factor identities proving C⁰, C¹, C² continuity at q = 1/2
+--      (`P_in(q) - P_out(q) = (2q - 1)^3`, `P'_in - P'_out = 6(2q - 1)^2`,
+--      `P''_in - P''_out = 24(2q - 1)`), boundary values at q = 0 and q = 1,
+--      and exact algebraic equivalence of 2*(1-q)*(1-q)*(1-q) to the expanded cubic.
+--   2. Explicit ℝ forward-error bounds (Near / Estimate) for both binary64 and binary32
+--      outer branch (`k * (2 * ((1 - q) * (1 - q) * (1 - q)))`) and binary64 inner branch.
+
+from Rattle.dsp_core.specs.Lemmas.ErrorFloats use IsFinite, huge, real, tiny
+from Rattle.dsp_core.specs.Lemmas.ErrorLinear use atom, follows, linear, ◌&◌, ◌≤±◌
+from Rattle.dsp_core.specs.Lemmas.Estimate use add as est_add, check, given, literal, mul as est_mul, sub as est_sub
+from Rattle.dsp_core.specs.Lemmas.Near use Near, Near-of-canon, Near-self, ulp
+from Rattle.positionbaseddynamics_base.specs use
+    cubic_inner64, cubic_inner_d2_q, cubic_inner_deriv_q, cubic_inner_q, cubic_inner_r,
+    cubic_outer32, cubic_outer64, cubic_outer_d2_q, cubic_outer_deriv_q, cubic_outer_q,
+    cubic_outer_r, q12, q2, q6
+from RattleFloats.Solve.Rat use alike, atom as qatom, ring
+from RattleIeee.Float use Float, binary32, binary64, canonicalize
+from RattleIntegers.Integer use pos
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use whole, 𝟙, ◌*◌, ◌+◌, ◌≤◌
+from reals.Rational.Rat use ℚ, 𝟘 as 𝟘ℚ, 𝟙 as 𝟙ℚ, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌
+from std.Path use ◌≡◌
+
+-- ============================================================================
+-- 1. Exact ℚ cubic B-spline identities (C⁰, C¹, C² continuity & polynomial form)
+-- ============================================================================
+
+pub cubic_w_zero_q : cubic_inner_q 𝟘ℚ ≡ 𝟙ℚ
+cubic_w_zero_q = ring (reify qatom) unfold alike in tt
+
+pub cubic_w_one_q : cubic_outer_q 𝟙ℚ ≡ 𝟘ℚ
+cubic_w_one_q = ring (reify qatom) unfold alike in tt
+
+pub cubic_w_deriv_zero_q : cubic_inner_deriv_q 𝟘ℚ ≡ 𝟘ℚ
+cubic_w_deriv_zero_q = ring (reify qatom) unfold alike in tt
+
+pub cubic_w_deriv_one_q : cubic_outer_deriv_q 𝟙ℚ ≡ 𝟘ℚ
+cubic_w_deriv_one_q = ring (reify qatom) unfold alike in tt
+
+-- C⁰, C¹, C² continuity at the knot q = 1/2 (where 2q - 1 = 0):
+pub cubic_w_c0_factor_q :
+    (q : ℚ) → cubic_inner_q q -ℚ cubic_outer_q q ≡ (q2 *ℚ q -ℚ 𝟙ℚ) *ℚ (q2 *ℚ q -ℚ 𝟙ℚ) *ℚ (q2 *ℚ q -ℚ 𝟙ℚ)
+cubic_w_c0_factor_q q = ring (reify qatom) unfold alike in tt
+
+pub cubic_w_c1_factor_q :
+    (q : ℚ) → cubic_inner_deriv_q q -ℚ cubic_outer_deriv_q q ≡ q6 *ℚ ((q2 *ℚ q -ℚ 𝟙ℚ) *ℚ (q2 *ℚ q -ℚ 𝟙ℚ))
+cubic_w_c1_factor_q q = ring (reify qatom) unfold alike in tt
+
+pub cubic_w_c2_factor_q :
+    (q : ℚ) → cubic_inner_d2_q q -ℚ cubic_outer_d2_q q ≡ (q12 +ℚ q12) *ℚ (q2 *ℚ q -ℚ 𝟙ℚ)
+cubic_w_c2_factor_q q = ring (reify qatom) unfold alike in tt
+
+-- Exact expansion of repeated-multiplication cube 2 * ((1-q)*(1-q))*(1-q).
+pub cubic_outer_expanded_q :
+    (q : ℚ) → cubic_outer_q q ≡ q2 -ℚ q6 *ℚ q +ℚ q6 *ℚ (q *ℚ q) -ℚ q2 *ℚ (q *ℚ q *ℚ q)
+cubic_outer_expanded_q q = ring (reify qatom) unfold alike in tt
+
+-- ============================================================================
+-- 2. Regime C IEEE-754 forward-error bounds over ℝ (`Near` / `Estimate`)
+-- ============================================================================
+
+mod _ where
+  unfolding follows
+
+  -- Outer branch (`binary64`): `k * (2 * (((1 - q) * (1 - q)) * (1 - q)))`.
+  -- For `|q| ≤ 1` and `|k| ≤ s_k`: `|t| = |1 - q| ≤ 2`, `|t³| ≤ 8`, `|2 * t³| ≤ 16`,
+  -- total forward error ≤ `160 * ulp(binary64) * s_k`.
+  pub cubic_outer64_near :
+      (q k : Float) (s_k : ℝ)
+      → IsFinite q → IsFinite k
+      → (real q ≤± 𝟙) × (real k ≤± s_k)
+      → (whole 2 * tiny ≤ s_k) × (whole 32 * s_k ≤ huge)
+      → Near (whole 16 * s_k) (whole 160 * ulp binary64 * s_k)
+          (cubic_outer64 q k)
+          (cubic_outer_r (real q) (real k))
+  cubic_outer64_near q k s_k fq fk bounds range =
+      let eq = given (Near-self 𝟙 q fq bounds.0) in
+      let ek = given (Near-self s_k k fk bounds.1) in
+      let e1 = literal binary64 {m = 1} {e = pos 0} 𝟙 in
+      let e2 = literal binary64 {m = 1} {e = pos 1} (whole 2) in
+      let et = est_sub binary64 e1 eq in
+      let et2 = est_mul binary64 et et in
+      let et3 = est_mul binary64 et2 et in
+      let e2t3 = est_mul binary64 e2 et3 in
+      let est = est_mul binary64 ek e2t3 in
+      check est (linear (bounds.0 & bounds.1 & range.0 & range.1) (reify atom))
+
+  -- Outer branch (`binary32`): same bound scaled by `ulp binary32`.
+  pub cubic_outer32_near :
+      (q k : Float) (s_k : ℝ)
+      → IsFinite q → IsFinite k
+      → (real q ≤± 𝟙) × (real k ≤± s_k)
+      → (whole 2 * tiny ≤ s_k) × (whole 32 * s_k ≤ huge)
+      → Near (whole 16 * s_k) (whole 160 * ulp binary32 * s_k)
+          (cubic_outer32 q k)
+          (cubic_outer_r (real q) (real k))
+  cubic_outer32_near q k s_k fq fk bounds range =
+      let eq = given (Near-self 𝟙 q fq bounds.0) in
+      let ek = given (Near-self s_k k fk bounds.1) in
+      let e1 = literal binary32 {m = 1} {e = pos 0} 𝟙 in
+      let e2 = literal binary32 {m = 1} {e = pos 1} (whole 2) in
+      let et = est_sub binary32 e1 eq in
+      let et2 = est_mul binary32 et et in
+      let et3 = est_mul binary32 et2 et in
+      let e2t3 = est_mul binary32 e2 et3 in
+      let est = est_mul binary32 ek e2t3 in
+      check est (linear (bounds.0 & bounds.1 & range.0 & range.1) (reify atom))
+
+  -- Inner branch (`binary64`): `k * ((6 * q^3 - 6 * q^2) + 1)` for `|q| ≤ 1`, `|k| ≤ s_k`.
+  pub cubic_inner64_near :
+      (q k : Float) (s_k : ℝ)
+      → IsFinite q → IsFinite k
+      → (real q ≤± 𝟙) × (real k ≤± s_k)
+      → (whole 2 * tiny ≤ s_k) × (whole 32 * s_k ≤ huge)
+      → Near (whole 13 * s_k) (whole 96 * ulp binary64 * s_k)
+          (cubic_inner64 q k)
+          (cubic_inner_r (real q) (real k))
+  cubic_inner64_near q k s_k fq fk bounds range =
+      let eq = given (Near-self 𝟙 q fq bounds.0) in
+      let ek = given (Near-self s_k k fk bounds.1) in
+      let e1 = literal binary64 {m = 1} {e = pos 0} 𝟙 in
+      let e6 = literal binary64 {m = 3} {e = pos 1} (whole 6) in
+      let eq2 = est_mul binary64 eq eq in
+      let eq3 = est_mul binary64 eq2 eq in
+      let e6q3 = est_mul binary64 e6 eq3 in
+      let e6q2 = est_mul binary64 e6 eq2 in
+      let ediff = est_sub binary64 e6q3 e6q2 in
+      let epoly = est_add binary64 ediff e1 in
+      let est = est_mul binary64 ek epoly in
+      check est (linear (bounds.0 & bounds.1 & range.0 & range.1) (reify atom))
+
+  -- Direct bridge across `canonicalize` for `cubic_outer64`.
+  pub cubic_outer64_canon_near :
+      (res q k : Float) (s_k : ℝ)
+      → canonicalize res ≡ cubic_outer64 q k
+      → IsFinite q → IsFinite k
+      → (real q ≤± 𝟙) × (real k ≤± s_k)
+      → (whole 2 * tiny ≤ s_k) × (whole 32 * s_k ≤ huge)
+      → Near (whole 16 * s_k) (whole 160 * ulp binary64 * s_k)
+          res (cubic_outer_r (real q) (real k))
+  cubic_outer64_canon_near res q k s_k eq fq fk bounds range =
+      Near-of-canon eq (cubic_outer64_near q k s_k fq fk bounds range)

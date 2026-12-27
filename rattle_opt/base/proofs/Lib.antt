@@ -1,0 +1,61 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Theorems
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.dsp_core.specs.Lemmas.Canon use canon
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use elem_lane_f32
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use elem_lane_f64
+use Rattle.positionbaseddynamics_base.crate.needs
+from Rattle.positionbaseddynamics_base.specs use clane_f32, clane_f64, lane_f32, lane_f64
+from RattleIeee.Float use canonicalize
+from native.List use elements, length-set, set
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements, length-set)
+
+pub cubic_kernel_w_f64_batch_base-w64_base-preserved {𝓁} : needs.cubic_kernel_w_f64_batch_base-w64_base-preserved-goal {𝓁}
+cubic_kernel_w_f64_batch_base-w64_base-preserved known =
+    let i = known.w64_base.i in
+    let prev = known.w64_base.invariant.2 in
+    let v = known.cubic_kernel_w_f64_scalar-out.result in
+    ( omega
+    , omega (length-set known.w64_base.out i v)
+    , λ j hlt.
+        let c : (j < i) ⊎ (j ≡ i) = omega in
+        elim c [
+          | inl lt_i ↦ grind only (elements, prev j lt_i, lt_i)
+          | inr eq_i ↦
+              let ho : lane_f64 (set known.w64_base.out i v) j ≡ v =
+                  grind only (elements, eq_i, known.w64_base.invariant.1, known.w64_base-test.is, known.len-n.ensures.value) in
+              let hx = elem_lane_f64 known.args.dx.now i j known.element-dx.value eq_i known.element-dx.is in
+              let hy = elem_lane_f64 known.args.dy.now i j known.element-dy.value eq_i known.element-dy.is in
+              let hz = elem_lane_f64 known.args.dz.now i j known.element-dz.value eq_i known.element-dz.is in
+              grind only (ap canonicalize ho, known.cubic_kernel_w_f64_scalar-out.ensures.value, hx, hy, hz)
+        ]
+    )
+
+pub cubic_kernel_w_f32_batch_base-w32_base-preserved {𝓁} : needs.cubic_kernel_w_f32_batch_base-w32_base-preserved-goal {𝓁}
+cubic_kernel_w_f32_batch_base-w32_base-preserved known =
+    let i = known.w32_base.i in
+    let prev = known.w32_base.invariant.2 in
+    let v = known.cubic_kernel_w_f32_scalar-out.result in
+    ( omega
+    , omega (length-set known.w32_base.out i v)
+    , λ j hlt.
+        let c : (j < i) ⊎ (j ≡ i) = omega in
+        elim c [
+          | inl lt_i ↦ grind only (elements, prev j lt_i, lt_i)
+          | inr eq_i ↦
+              let ho : lane_f32 (set known.w32_base.out i v) j ≡ v =
+                  grind only (elements, eq_i, known.w32_base.invariant.1, known.w32_base-test.is, known.len-n.ensures.value) in
+              let hx = elem_lane_f32 known.args.dx.now i j known.element-dx.value eq_i known.element-dx.is in
+              let hy = elem_lane_f32 known.args.dy.now i j known.element-dy.value eq_i known.element-dy.is in
+              let hz = elem_lane_f32 known.args.dz.now i j known.element-dz.value eq_i known.element-dz.is in
+              grind only (ap canonicalize ho, known.cubic_kernel_w_f32_scalar-out.ensures.value, hx, hy, hz)
+        ]
+    )
